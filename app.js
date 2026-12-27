@@ -12,7 +12,9 @@ const state = {
   adminToken: localStorage.getItem(CONFIG.tokenKey),
   selectedServer: "proxy",
   refreshing: false,
-  authenticated: false
+  authenticated: false,
+  serverOnline: { proxy: null, modded: null, amelie: null },
+  operations: {}
 };
 
 const $ = id => document.getElementById(id);
@@ -47,6 +49,8 @@ function setAdmin(authenticated) {
     label.textContent = authenticated ? "ADMIN SESSION ACTIVE" : "READ-ONLY ACCESS";
     label.classList.toggle("active", authenticated);
   }
+
+  updateControlButtons();
 }
 
 function clearSession() {
@@ -105,6 +109,9 @@ function updateServer(server, info) {
   if (!status) return;
 
   const online = Boolean(info.online);
+  state.serverOnline[server] = online;
+  updateControlButtons();
+
   status.className = `status-pill ${online ? "online" : "offline"}`;
   status.textContent = online ? "Online" : "Offline";
 
@@ -171,6 +178,12 @@ async function refreshStatus() {
   for (const name of ["proxy", "modded", "amelie"]) {
     if (servers[name]) updateServer(name, servers[name]);
   }
+
+  state.operations = data.operations || {};
+  for (const name of ["proxy", "modded", "amelie"]) {
+    renderOperation(name, state.operations[name] || null);
+  }
+  updateControlButtons();
 
   const online = Object.values(servers).filter(server => server.online).length;
   const total = Object.keys(servers).length;
@@ -316,13 +329,144 @@ $("login-dialog").addEventListener("click", event => {
   }
 });
 
-/* Server actions remain disabled until their backend operations are implemented. */
-document.querySelectorAll("[data-action]").forEach(button => {
-  button.disabled = true;
-  button.title = "Server controls are not enabled yet.";
-});
+function renderOperation(server, operation) {
+  const element = $(`operation-${server}`);
+  if (!element) return;
+
+  if (!operation) {
+    element.textContent = "";
+    element.className = "operation-status";
+    return;
+  }
+
+  const action = {
+    start: "Starting",
+    stop: "Stopping",
+    restart: "Restarting"
+  }[operation.action] || operation.action;
+
+  if (operation.status === "pending") {
+    element.textContent = `${action} · Queued`;
+    element.className = "operation-status pending";
+  } else if (operation.status === "running") {
+    element.textContent = `${action}…`;
+    element.className = "operation-status running";
+  } else {
+    element.textContent = operation.status === "succeeded"
+      ? operation.message
+      : `Failed: ${operation.message}`;
+    element.className = `operation-status ${operation.status}`;
+  }
+}
+
+function updateControlButtons() {
+  document.querySelectorAll("[data-action]").forEach(button => {
+    const server = button.dataset.target;
+    const action = button.dataset.action;
+    const online = state.serverOnline[server];
+    const operation = state.operations[server];
+    const busy = operation &&
+      ["pending", "running"].includes(operation.status);
+
+    const actionAllowed = action === "start"
+      ? online === false
+      : online === true;
+
+    button.disabled = !state.authenticated || online === null ||
+      !actionAllowed || Boolean(busy);
+
+    button.title = !state.authenticated
+      ? "Administrator login required."
+      : online === null
+        ? "Waiting for server status."
+        : busy
+          ? "An operation is already in progress."
+          : !actionAllowed
+            ? action === "start"
+              ? "Server is already online."
+              : "Server is offline."
+            : "";
+  });
+}
+
+function initializeControls() {
+  document.querySelectorAll(".server-card[data-server]").forEach(card => {
+    const server = card.dataset.server;
+    const actions = card.querySelector(".server-actions");
+    if (!actions) return;
+
+    const start = document.createElement("button");
+    start.className = "small-button";
+    start.dataset.action = "start";
+    start.dataset.target = server;
+    start.textContent = "Start";
+    actions.prepend(start);
+
+    const status = document.createElement("div");
+    status.id = `operation-${server}`;
+    status.className = "operation-status";
+    status.setAttribute("aria-live", "polite");
+    actions.insertAdjacentElement("afterend", status);
+  });
+
+  document.querySelectorAll("[data-action]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const action = button.dataset.action;
+      const server = button.dataset.target;
+
+      if (!state.authenticated || !state.adminToken) {
+        toast("Administrator login required.");
+        return;
+      }
+
+      if (action === "stop" || action === "restart") {
+        const name = {
+          proxy: "Velocity Proxy",
+          modded: "Modded Server",
+          amelie: "Amelie"
+        }[server];
+
+        const confirmed = window.confirm(
+          `${action === "stop" ? "Stop" : "Restart"} ${name}?\n\n` +
+          (action === "stop"
+            ? "Players may be disconnected."
+            : "Players will be disconnected while the server restarts.")
+        );
+
+        if (!confirmed) return;
+      }
+
+      button.disabled = true;
+
+      try {
+        const result = await apiRequest(
+          `/api/control/${encodeURIComponent(server)}/${encodeURIComponent(action)}`,
+          {
+            method: "POST",
+            body: "{}"
+          }
+        );
+
+        if (result.operation) {
+          state.operations[server] = result.operation;
+          renderOperation(server, result.operation);
+        }
+
+        updateControlButtons();
+        toast(`${action[0].toUpperCase()}${action.slice(1)} request accepted.`);
+        await refreshStatus();
+      } catch (error) {
+        toast(error.message);
+        updateControlButtons();
+      }
+    });
+  });
+
+  updateControlButtons();
+}
 
 async function initialize() {
+  initializeControls();
   setAdmin(false);
   await validateSession();
   await refreshAll();

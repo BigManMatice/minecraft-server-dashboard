@@ -344,3 +344,17 @@ button:disabled { cursor: not-allowed !important; opacity: .38; }
   .resource-grid { grid-template-columns: 1fr; }
   .topbar-right .login-button { padding: 9px; }
 }
+
+
+.operation-status {
+  min-height: 15px;
+  margin-top: 9px;
+  color: var(--muted);
+  font: 9px var(--mono);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.operation-status.pending,
+.operation-status.running { color: #8fcfff; }
+.operation-status.succeeded { color: var(--green); }
+.operation-status.failed { color: #ff9aa8; }
