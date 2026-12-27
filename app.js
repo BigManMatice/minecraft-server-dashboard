@@ -1,30 +1,28 @@
 "use strict";
 
-/*
- * BlockControl dashboard.
- * The API URL will be configured after Tailscale Serve is enabled.
- */
 const CONFIG = {
   apiBase: "https://minecraft-server.tail554370.ts.net",
   refreshInterval: 3000,
-  consoleLines: 100
+  consoleLines: 100,
+  tokenKey: "blockcontrol.adminToken"
 };
 
 const state = {
   connected: false,
-  adminToken: null,
+  adminToken: localStorage.getItem(CONFIG.tokenKey),
   selectedServer: "proxy",
-  refreshing: false
+  refreshing: false,
+  authenticated: false
 };
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 function setConnection(connected, message) {
   state.connected = connected;
 
-  $("connection-dot").className = `status-dot ${connected ? "online" : "offline"}`;
-  $("network-dot").className = `status-dot ${connected ? "online" : "offline"}`;
-  $("console-dot").className = `status-dot ${connected ? "online" : "offline"}`;
+  for (const id of ["connection-dot", "network-dot", "console-dot"]) {
+    $(id).className = `status-dot ${connected ? "online" : "offline"}`;
+  }
 
   $("connection-label").textContent = connected ? "API connected" : "API disconnected";
   $("network-label").textContent = message || (connected ? "Network online" : "Waiting for API");
@@ -34,16 +32,30 @@ function toast(message) {
   const element = $("toast");
   element.textContent = message;
   element.classList.add("show");
-
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => element.classList.remove("show"), 3000);
 }
 
-async function apiRequest(path, options = {}) {
-  if (!CONFIG.apiBase) {
-    throw new Error("API address has not been configured yet.");
-  }
+function setAdmin(authenticated) {
+  state.authenticated = authenticated;
+  $("login-button").textContent = authenticated ? "Administrator · Log out" : "Admin login";
+  $("login-button").classList.toggle("is-admin", authenticated);
+  document.body.classList.toggle("admin-authenticated", authenticated);
 
+  const label = $("admin-status");
+  if (label) {
+    label.textContent = authenticated ? "ADMIN SESSION ACTIVE" : "READ-ONLY ACCESS";
+    label.classList.toggle("active", authenticated);
+  }
+}
+
+function clearSession() {
+  state.adminToken = null;
+  localStorage.removeItem(CONFIG.tokenKey);
+  setAdmin(false);
+}
+
+async function apiRequest(path, options = {}) {
   const headers = {
     "Content-Type": "application/json",
     ...options.headers
@@ -63,10 +75,29 @@ async function apiRequest(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    if (response.status === 401 && path !== "/api/auth/login") {
+      clearSession();
+    }
     throw new Error(data.detail || data.error || `API error (${response.status})`);
   }
 
   return data;
+}
+
+async function validateSession() {
+  if (!state.adminToken) {
+    setAdmin(false);
+    return false;
+  }
+
+  try {
+    const result = await apiRequest("/api/auth/session");
+    setAdmin(Boolean(result.authenticated));
+    return state.authenticated;
+  } catch {
+    clearSession();
+    return false;
+  }
 }
 
 function updateServer(server, info) {
@@ -76,6 +107,9 @@ function updateServer(server, info) {
   const online = Boolean(info.online);
   status.className = `status-pill ${online ? "online" : "offline"}`;
   status.textContent = online ? "Online" : "Offline";
+
+  const card = document.querySelector(`[data-server="${server}"]`);
+  if (card) card.classList.toggle("server-online", online);
 }
 
 function updateMetric(name, value, suffix, percent) {
@@ -83,12 +117,16 @@ function updateMetric(name, value, suffix, percent) {
   const bar = $(`${name}-bar`);
 
   if (valueElement) {
-    valueElement.innerHTML = `${value ?? "--"}<small>${suffix}</small>`;
+    valueElement.textContent = value ?? "--";
+    const small = document.createElement("small");
+    small.textContent = suffix;
+    valueElement.appendChild(small);
   }
 
   if (bar) {
     const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
     bar.style.width = `${safePercent}%`;
+    bar.parentElement?.setAttribute("aria-valuenow", String(safePercent));
   }
 }
 
@@ -103,39 +141,50 @@ function updateMetrics(metrics) {
   const diskPercent = disk.percent ?? metrics.disk_percent;
 
   updateMetric("cpu", cpuPercent ?? "--", "%", cpuPercent);
-  updateMetric(
-    "ram",
+  updateMetric("ram",
     memory.used_gb != null ? Number(memory.used_gb).toFixed(1) : "--",
-    " GB",
-    ramPercent
-  );
+    " GB", ramPercent);
   updateMetric("disk", diskPercent ?? "--", "%", diskPercent);
 
-  $("cpu-caption").textContent = cpu.cores ? `${cpu.cores} logical CPU cores` : "Processor usage";
-  $("ram-caption").textContent =
-    memory.total_gb != null ? `${Number(memory.total_gb).toFixed(1)} GB total` : "Memory usage";
+  $("cpu-caption").textContent = cpu.cores
+    ? `${cpu.cores} logical CPU cores` : "Processor usage";
+
+  $("ram-caption").textContent = memory.total_gb != null
+    ? `${Number(memory.total_gb).toFixed(1)} GB total` : "Memory usage";
+
   $("disk-caption").textContent =
     disk.used_gb != null && disk.total_gb != null
       ? `${disk.used_gb} GB / ${disk.total_gb} GB`
       : "Disk usage";
 
   const temp = temperature.celsius ?? metrics.temperature_celsius;
-  $("temp-value").innerHTML =
-    `${temp != null ? temp : "--"}<small>°C</small>`;
+  $("temp-value").textContent = temp ?? "--";
+  const degree = document.createElement("small");
+  degree.textContent = "°C";
+  $("temp-value").appendChild(degree);
 }
 
 async function refreshStatus() {
   const data = await apiRequest("/api/status");
-
   const servers = data.servers || {};
+
   for (const name of ["proxy", "modded", "amelie"]) {
     if (servers[name]) updateServer(name, servers[name]);
   }
 
+  const online = Object.values(servers).filter(server => server.online).length;
+  const total = Object.keys(servers).length;
+
+  const count = $("server-count");
+  if (count) count.textContent = `${online}/${total}`;
+
+  const summary = $("server-summary");
+  if (summary) summary.textContent = `${online} of ${total} servers online`;
+
   if (data.metrics) updateMetrics(data.metrics);
 
   $("last-updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
-  setConnection(true, "Network online");
+  setConnection(true, "Private network connected");
 }
 
 async function refreshConsole() {
@@ -150,6 +199,7 @@ async function refreshConsole() {
     : (data.output || "No console output available.");
 
   output.scrollTop = output.scrollHeight;
+
   $("console-title").textContent = {
     proxy: "Velocity Proxy",
     modded: "Modded Server",
@@ -174,11 +224,12 @@ async function refreshAll() {
 }
 
 $("refresh-button").addEventListener("click", refreshAll);
-$("console-refresh").addEventListener("click", refreshConsole);
+$("console-refresh").addEventListener("click", () => {
+  refreshConsole().catch(error => toast(error.message));
+});
 
-$("console-server").addEventListener("change", async (event) => {
+$("console-server").addEventListener("change", async event => {
   state.selectedServer = event.target.value;
-
   try {
     await refreshConsole();
   } catch (error) {
@@ -186,12 +237,11 @@ $("console-server").addEventListener("change", async (event) => {
   }
 });
 
-$("command-form").addEventListener("submit", async (event) => {
+$("command-form").addEventListener("submit", async event => {
   event.preventDefault();
 
   const input = $("command-input");
   const command = input.value.trim();
-
   if (!command) return;
 
   try {
@@ -211,18 +261,34 @@ $("command-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("login-button").addEventListener("click", () => {
+$("login-button").addEventListener("click", async () => {
+  if (state.authenticated) {
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST", body: "{}" });
+    } catch (error) {
+      console.error("Logout request failed:", error);
+    }
+    clearSession();
+    toast("Logged out");
+    return;
+  }
+
   $("login-message").textContent = "";
+  $("admin-password").value = "";
   $("login-dialog").showModal();
+  $("admin-password").focus();
 });
 
-$("login-form").addEventListener("submit", async (event) => {
+$("login-form").addEventListener("submit", async event => {
   event.preventDefault();
 
-  const password = $("admin-password").value;
+  const input = $("admin-password");
   const button = $("login-submit");
+  const password = input.value;
+  input.value = "";
 
   button.disabled = true;
+  $("login-message").textContent = "Authenticating...";
 
   try {
     const result = await apiRequest("/api/auth/login", {
@@ -231,10 +297,12 @@ $("login-form").addEventListener("submit", async (event) => {
     });
 
     state.adminToken = result.token;
-    $("admin-password").value = "";
+    localStorage.setItem(CONFIG.tokenKey, result.token);
+    setAdmin(true);
+
     $("login-dialog").close();
-    $("login-button").textContent = "Administrator";
-    toast("Administrator authenticated");
+    $("login-message").textContent = "";
+    toast("Administrator session active");
   } catch (error) {
     $("login-message").textContent = error.message;
   } finally {
@@ -242,15 +310,24 @@ $("login-form").addEventListener("submit", async (event) => {
   }
 });
 
-/*
- * Intentionally no server-control action listeners yet.
- * They will be connected only after backend authorization is implemented.
- */
-document.querySelectorAll("[data-action]").forEach((button) => {
+$("login-dialog").addEventListener("click", event => {
+  if (event.target === $("login-dialog")) {
+    $("login-dialog").close();
+  }
+});
+
+/* Server actions remain disabled until their backend operations are implemented. */
+document.querySelectorAll("[data-action]").forEach(button => {
   button.disabled = true;
   button.title = "Server controls are not enabled yet.";
 });
 
-setConnection(false, "Waiting for API");
-refreshAll();
-setInterval(refreshAll, CONFIG.refreshInterval);
+async function initialize() {
+  setAdmin(false);
+  await validateSession();
+  await refreshAll();
+  setInterval(refreshAll, CONFIG.refreshInterval);
+}
+
+setConnection(false, "Connecting to private network");
+initialize();
