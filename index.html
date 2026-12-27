@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b0e14">
+  <title>Minecraft Server Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#">
+        <div class="brand-icon">M</div>
+        <div>
+          <strong>BLOCK<span>CONTROL</span></strong>
+          <small>SERVER MANAGEMENT</small>
+        </div>
+      </a>
+
+      <div class="sidebar-label">MANAGEMENT</div>
+      <nav>
+        <a class="nav-link active" href="#overview"><span>◫</span> Overview</a>
+        <a class="nav-link" href="#servers"><span>▣</span> Servers</a>
+        <a class="nav-link" href="#console"><span>⌘</span> Console</a>
+        <a class="nav-link" href="#resources"><span>▥</span> Resources</a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="connection-indicator">
+          <span class="status-dot" id="connection-dot"></span>
+          <div>
+            <strong id="connection-label">Connecting...</strong>
+            <small>Ubuntu host</small>
+          </div>
+        </div>
+        <div class="sidebar-footer">BLOCKCONTROL <span>v1.0</span></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow">SERVER MANAGEMENT / OVERVIEW</div>
+          <h1>Dashboard</h1>
+        </div>
+        <div class="topbar-right">
+          <span class="last-updated" id="last-updated">Waiting for API...</span>
+          <button class="icon-button" id="refresh-button" title="Refresh">↻</button>
+          <button class="login-button" id="login-button">Admin login</button>
+        </div>
+      </header>
+
+      <section class="welcome-row" id="overview">
+        <div>
+          <h2>Your Minecraft network</h2>
+          <p>Monitor and manage your servers from one place.</p>
+        </div>
+        <div class="network-status">
+          <span class="status-dot" id="network-dot"></span>
+          <span id="network-label">Checking network</span>
+        </div>
+      </section>
+
+      <section class="server-grid" id="servers">
+        <article class="server-card" data-server="proxy">
+          <div class="server-card-top">
+            <div class="server-icon proxy-icon">V</div>
+            <span class="status-pill unknown" id="status-proxy">Checking</span>
+          </div>
+          <div class="server-name">Velocity Proxy</div>
+          <div class="server-description">Network entry point</div>
+          <div class="server-meta">
+            <span>PORT</span><strong>25565</strong>
+          </div>
+          <div class="server-actions">
+            <button class="small-button" data-action="restart" data-target="proxy">Restart</button>
+            <button class="small-button danger" data-action="stop" data-target="proxy">Stop</button>
+          </div>
+        </article>
+
+        <article class="server-card" data-server="modded">
+          <div class="server-card-top">
+            <div class="server-icon modded-icon">M</div>
+            <span class="status-pill unknown" id="status-modded">Checking</span>
+          </div>
+          <div class="server-name">Modded Server</div>
+          <div class="server-description">NeoForge 1.21.1 · 21.1.268</div>
+          <div class="server-meta">
+            <span>PORT</span><strong>25566</strong>
+          </div>
+          <div class="server-actions">
+            <button class="small-button" data-action="restart" data-target="modded">Restart</button>
+            <button class="small-button danger" data-action="stop" data-target="modded">Stop</button>
+          </div>
+        </article>
+
+        <article class="server-card" data-server="amelie">
+          <div class="server-card-top">
+            <div class="server-icon amelie-icon">A</div>
+            <span class="status-pill unknown" id="status-amelie">Checking</span>
+          </div>
+          <div class="server-name">Amelie</div>
+          <div class="server-description">Minecraft 26.3.0.119</div>
+          <div class="server-meta">
+            <span>PORT</span><strong>25567</strong>
+          </div>
+          <div class="server-actions">
+            <button class="small-button" data-action="restart" data-target="amelie">Restart</button>
+            <button class="small-button danger" data-action="stop" data-target="amelie">Stop</button>
+          </div>
+        </article>
+      </section>
+
+      <section class="resource-section" id="resources">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow">HOST PERFORMANCE</div>
+            <h2>System resources</h2>
+          </div>
+          <span class="muted">Ubuntu · Live metrics</span>
+        </div>
+
+        <div class="resource-grid">
+          <article class="resource-card">
+            <div class="resource-title">CPU usage <span>▥</span></div>
+            <div class="resource-value" id="cpu-value">--<small>%</small></div>
+            <div class="progress-track"><div class="progress-fill" id="cpu-bar"></div></div>
+            <div class="resource-caption" id="cpu-caption">Waiting for data</div>
+          </article>
+          <article class="resource-card">
+            <div class="resource-title">Memory usage <span>▤</span></div>
+            <div class="resource-value" id="ram-value">--<small> GB</small></div>
+            <div class="progress-track"><div class="progress-fill" id="ram-bar"></div></div>
+            <div class="resource-caption" id="ram-caption">Waiting for data</div>
+          </article>
+          <article class="resource-card">
+            <div class="resource-title">Disk usage <span>▱</span></div>
+            <div class="resource-value" id="disk-value">--<small>%</small></div>
+            <div class="progress-track"><div class="progress-fill" id="disk-bar"></div></div>
+            <div class="resource-caption" id="disk-caption">Waiting for data</div>
+          </article>
+          <article class="resource-card">
+            <div class="resource-title">CPU temperature <span>♨</span></div>
+            <div class="resource-value" id="temp-value">--<small>°C</small></div>
+            <div class="resource-caption">Host temperature</div>
+          </article>
+        </div>
+      </section>
+
+      <section class="console-section" id="console">
+        <div class="section-heading console-heading">
+          <div>
+            <div class="eyebrow">LIVE SERVER OUTPUT</div>
+            <h2>Console</h2>
+          </div>
+          <select id="console-server" aria-label="Select server">
+            <option value="proxy">Velocity Proxy</option>
+            <option value="modded">Modded Server</option>
+            <option value="amelie">Amelie</option>
+          </select>
+        </div>
+
+        <div class="console-window">
+          <div class="console-toolbar">
+            <div><span class="status-dot" id="console-dot"></span><span id="console-title">Velocity Proxy</span></div>
+            <button class="console-clear" id="console-refresh">Refresh output</button>
+          </div>
+          <pre id="console-output">Waiting for connection to the Ubuntu API...</pre>
+          <form id="command-form" class="command-form">
+            <label for="command-input">&gt;</label>
+            <input id="command-input" type="text" placeholder="Enter a read-only Minecraft command..." autocomplete="off">
+            <button type="submit">Send</button>
+          </form>
+          <div class="console-hint">Basic read-only commands are available without dashboard login. Administrative commands require authentication.</div>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        <span>BLOCKCONTROL · MINECRAFT SERVER DASHBOARD</span>
+        <span>Connected through your private network</span>
+      </footer>
+    </main>
+  </div>
+
+  <dialog id="login-dialog" class="login-dialog">
+    <form method="dialog" id="login-form">
+      <div class="eyebrow">PROTECTED CONTROLS</div>
+      <h2>Administrator login</h2>
+      <p>Authenticate to access server management controls.</p>
+      <label for="admin-password">Password</label>
+      <input id="admin-password" type="password" placeholder="Administrator password" required>
+      <div class="dialog-actions">
+        <button class="small-button" value="cancel">Cancel</button>
+        <button class="login-button" id="login-submit" type="submit">Sign in</button>
+      </div>
+      <p class="dialog-message" id="login-message"></p>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+</body>
+</html>
