@@ -72,6 +72,11 @@
           </div>
           <div class="server-name">Velocity Proxy</div>
           <div class="server-description">Network entry point</div>
+          <div class="player-summary" id="players-proxy" tabindex="0" aria-label="Velocity network players: loading">
+            <span class="player-summary-icon" aria-hidden="true">●</span>
+            <span class="player-count">Loading players...</span>
+            <span class="player-tooltip" role="tooltip">Checking connected players...</span>
+          </div>
           <div class="server-meta">
             <span>PORT</span><strong>25565</strong>
           </div>
@@ -88,6 +93,11 @@
           </div>
           <div class="server-name">Modded Server</div>
           <div class="server-description">NeoForge 1.21.1 · 21.1.268</div>
+          <div class="player-summary" id="players-modded" tabindex="0" aria-label="Modded server players: loading">
+            <span class="player-summary-icon" aria-hidden="true">●</span>
+            <span class="player-count">Loading players...</span>
+            <span class="player-tooltip" role="tooltip">Checking connected players...</span>
+          </div>
           <div class="server-meta">
             <span>PORT</span><strong>25566</strong>
           </div>
@@ -104,6 +114,11 @@
           </div>
           <div class="server-name">Amelie</div>
           <div class="server-description">Minecraft 26.3.0.119</div>
+          <div class="player-summary" id="players-amelie" tabindex="0" aria-label="Amelie server players: loading">
+            <span class="player-summary-icon" aria-hidden="true">●</span>
+            <span class="player-count">Loading players...</span>
+            <span class="player-tooltip" role="tooltip">Checking connected players...</span>
+          </div>
           <div class="server-meta">
             <span>PORT</span><strong>25567</strong>
           </div>
@@ -165,16 +180,20 @@
 
         <div class="console-window">
           <div class="console-toolbar">
-            <div><span class="status-dot" id="console-dot"></span><span id="console-title">Velocity Proxy</span></div>
-            <button class="console-clear" id="console-refresh">Refresh output</button>
+            <div class="console-toolbar-title"><span class="status-dot" id="console-dot"></span><span id="console-title">Velocity Proxy</span><span class="console-live-label">LIVE OUTPUT</span></div>
+            <div class="console-toolbar-actions">
+              <button class="console-clear" id="console-autoscroll" type="button" aria-pressed="true">Auto-scroll: on</button>
+              <button class="console-clear" id="console-clear" type="button">Clear view</button>
+              <button class="console-clear" id="console-refresh" type="button">Refresh</button>
+            </div>
           </div>
           <pre id="console-output">Waiting for connection to the Ubuntu API...</pre>
           <form id="command-form" class="command-form">
             <label for="command-input">&gt;</label>
-            <input id="command-input" type="text" placeholder="Enter a read-only Minecraft command..." autocomplete="off">
-            <button type="submit">Send</button>
+            <input id="command-input" type="text" placeholder="Type list, or sign in for admin commands..." autocomplete="off" maxlength="512" spellcheck="false">
+            <button type="submit" id="command-submit">Send</button>
           </form>
-          <div class="console-hint">Basic read-only commands are available without dashboard login. Administrative commands require authentication.</div>
+          <div class="console-hint" id="console-hint">The <code>list</code> command is available without login. All other server commands require administrator authentication.</div>
         </div>
       </section>
 

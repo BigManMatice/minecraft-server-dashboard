@@ -3,7 +3,8 @@
 const CONFIG = {
   apiBase: "https://minecraft-server.tail554370.ts.net",
   refreshInterval: 3000,
-  consoleLines: 100,
+  playerRefreshInterval: 15000,
+  consoleLines: 150,
   tokenKey: "blockcontrol.adminToken"
 };
 
@@ -12,6 +13,9 @@ const state = {
   adminToken: localStorage.getItem(CONFIG.tokenKey),
   selectedServer: "proxy",
   refreshing: false,
+  refreshingPlayers: false,
+  autoScroll: true,
+  consoleCleared: false,
   authenticated: false,
   serverOnline: { proxy: null, modded: null, amelie: null },
   operations: {}
@@ -51,6 +55,20 @@ function setAdmin(authenticated) {
   }
 
   updateControlButtons();
+  const commandInput = $("command-input");
+  const commandHint = $("console-hint");
+  if (commandInput) {
+    commandInput.placeholder = authenticated
+      ? "Enter a Minecraft server command..."
+      : "Type list, or sign in for admin commands...";
+    commandInput.setAttribute("aria-label", authenticated
+      ? "Minecraft server command" : "Read-only list command");
+  }
+  if (commandHint) {
+    commandHint.textContent = authenticated
+      ? "Administrator session active. Commands are sent to the selected server console."
+      : "The list command is available without login. All other server commands require administrator authentication.";
+  }
 }
 
 function clearSession() {
@@ -117,6 +135,80 @@ function updateServer(server, info) {
 
   const card = document.querySelector(`[data-server="${server}"]`);
   if (card) card.classList.toggle("server-online", online);
+}
+
+function renderPlayers(server, info) {
+  const element = $(`players-${server}`);
+  if (!element) return;
+
+  const count = Number.isFinite(Number(info.count)) ? Number(info.count) : 0;
+  const max = info.max == null ? null : Number(info.max);
+  const names = Array.isArray(info.players) ? info.players : [];
+  const online = Boolean(info.online);
+  const countText = !online ? "Server offline"
+    : max != null && Number.isFinite(max) ? `${count} / ${max} players`
+    : `${count} ${count === 1 ? "player" : "players"} online`;
+
+  element.classList.toggle("offline", !online);
+  element.querySelector(".player-count").textContent = countText;
+  element.setAttribute("aria-label", `${countText}. Hover or focus to view usernames.`);
+
+  const tooltip = element.querySelector(".player-tooltip");
+  tooltip.replaceChildren();
+  const heading = document.createElement("span");
+  heading.className = "player-tooltip-title";
+  heading.textContent = online ? `CONNECTED PLAYERS · ${count}` : "SERVER OFFLINE";
+  tooltip.appendChild(heading);
+
+  if (!online || names.length === 0) {
+    const empty = document.createElement("span");
+    empty.className = "player-tooltip-empty";
+    empty.textContent = online ? "No players online" : "Player list unavailable while offline";
+    tooltip.appendChild(empty);
+    return;
+  }
+
+  for (const name of names) {
+    const row = document.createElement("span");
+    row.className = "player-tooltip-name";
+    row.textContent = name;
+    tooltip.appendChild(row);
+  }
+}
+
+async function refreshPlayers() {
+  if (state.refreshingPlayers) return;
+  state.refreshingPlayers = true;
+  try {
+    const data = await apiRequest("/api/players");
+    const players = data.players || {};
+    for (const server of ["proxy", "modded", "amelie"]) {
+      if (players[server]) renderPlayers(server, players[server]);
+    }
+  } catch (error) {
+    console.warn("Player list refresh failed:", error.message);
+  } finally {
+    state.refreshingPlayers = false;
+  }
+}
+
+function renderConsoleOutput(lines) {
+  const output = $("console-output");
+  const shouldScroll = state.autoScroll;
+  output.replaceChildren();
+  for (const line of lines) {
+    const span = document.createElement("span");
+    span.className = "console-line";
+    const text = String(line);
+    if (/\b(ERROR|SEVERE|FATAL)\b/i.test(text)) span.classList.add("error");
+    else if (/\b(WARN|WARNING)\b/i.test(text)) span.classList.add("warn");
+    else if (/\b(DEBUG|TRACE)\b/i.test(text)) span.classList.add("debug");
+    else if (/\b(INFO)\b/i.test(text)) span.classList.add("info");
+    else if (/^\s*>|\b(issued server command|command)\b/i.test(text)) span.classList.add("command");
+    span.textContent = text || " ";
+    output.appendChild(span);
+  }
+  if (shouldScroll) output.scrollTop = output.scrollHeight;
 }
 
 function updateMetric(name, value, suffix, percent) {
@@ -200,18 +292,18 @@ async function refreshStatus() {
   setConnection(true, "Private network connected");
 }
 
-async function refreshConsole() {
+async function refreshConsole(force = false) {
+  if (state.consoleCleared && !force) return;
   const server = state.selectedServer;
   const data = await apiRequest(
     `/api/console/${encodeURIComponent(server)}?lines=${CONFIG.consoleLines}`
   );
 
   const output = $("console-output");
-  output.textContent = Array.isArray(data.lines)
-    ? data.lines.join("\n")
-    : (data.output || "No console output available.");
-
-  output.scrollTop = output.scrollHeight;
+  const lines = Array.isArray(data.lines)
+    ? data.lines
+    : String(data.output || "No console output available.").split("\n");
+  renderConsoleOutput(lines);
 
   $("console-title").textContent = {
     proxy: "Velocity Proxy",
@@ -238,11 +330,33 @@ async function refreshAll() {
 
 $("refresh-button").addEventListener("click", refreshAll);
 $("console-refresh").addEventListener("click", () => {
-  refreshConsole().catch(error => toast(error.message));
+  state.consoleCleared = false;
+  refreshConsole(true).catch(error => toast(error.message));
+});
+
+$("console-autoscroll").addEventListener("click", () => {
+  state.autoScroll = !state.autoScroll;
+  const button = $("console-autoscroll");
+  button.textContent = `Auto-scroll: ${state.autoScroll ? "on" : "off"}`;
+  button.setAttribute("aria-pressed", String(state.autoScroll));
+  if (state.autoScroll) {
+    const output = $("console-output");
+    output.scrollTop = output.scrollHeight;
+  }
+});
+
+$("console-clear").addEventListener("click", () => {
+  state.consoleCleared = true;
+  $("console-output").replaceChildren();
+  const line = document.createElement("span");
+  line.className = "console-line debug";
+  line.textContent = "Console view cleared. Refresh output to load server history.";
+  $("console-output").appendChild(line);
 });
 
 $("console-server").addEventListener("change", async event => {
   state.selectedServer = event.target.value;
+  state.consoleCleared = false;
   try {
     await refreshConsole();
   } catch (error) {
@@ -254,9 +368,16 @@ $("command-form").addEventListener("submit", async event => {
   event.preventDefault();
 
   const input = $("command-input");
-  const command = input.value.trim();
+  const command = input.value.trim().replace(/^\//, "");
   if (!command) return;
 
+  if (!state.authenticated && command.toLowerCase() !== "list") {
+    toast("Administrator login required for this command.");
+    return;
+  }
+
+  const submit = $("command-submit");
+  submit.disabled = true;
   try {
     const result = await apiRequest(
       `/api/command/${encodeURIComponent(state.selectedServer)}`,
@@ -267,10 +388,13 @@ $("command-form").addEventListener("submit", async event => {
     );
 
     input.value = "";
+    state.consoleCleared = false;
     toast(result.message || "Command submitted");
-    await refreshConsole();
+    await refreshConsole(true);
   } catch (error) {
     toast(error.message);
+  } finally {
+    submit.disabled = false;
   }
 });
 
@@ -470,7 +594,9 @@ async function initialize() {
   setAdmin(false);
   await validateSession();
   await refreshAll();
+  await refreshPlayers();
   setInterval(refreshAll, CONFIG.refreshInterval);
+  setInterval(refreshPlayers, CONFIG.playerRefreshInterval);
 }
 
 setConnection(false, "Connecting to private network");
